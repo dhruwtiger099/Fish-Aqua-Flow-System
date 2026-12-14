@@ -51,6 +51,7 @@ export default function InventoryView({ onOpenPurchase }) {
     const handleCloseModal = () => {
       setShowNewItemModal(false);
       setAdjustingItem(null);
+
       setDetailsItem(null);
     };
     window.addEventListener('close-active-modal', handleCloseModal);
@@ -91,31 +92,39 @@ export default function InventoryView({ onOpenPurchase }) {
     0,
   );
 
-  const handleAdjustSubmit = (e) => {
+  const handleAdjustSubmit = async (e) => {
     e.preventDefault();
     if (!adjustingItem) return;
-    adjustStock(adjustingItem.id, Number(adjustAmount));
-    setAdjustingItem(null);
+    try {
+      await adjustStock(adjustingItem.id, Number(adjustAmount));
+      setAdjustingItem(null);
+    } catch (error) {
+      window.alert(error.message || 'Stock could not be saved.');
+    }
   };
 
-  const handleCreateNewItem = (e) => {
+  const handleCreateNewItem = async (e) => {
     e.preventDefault();
-    addInventoryItem({
-      name: newItemName,
-      category: newItemCategory,
-      sku: newItemSku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
-      stockQty: Number(newItemQty),
-      purchaseQty: Number(newItemQty),
-      unit: newItemUnit,
-      minThreshold: Number(newItemThreshold),
-      costPerUnit: Number(newItemCost),
-      supplier: newItemSupplier || 'General Aqua Supplier',
-      supplierPhone: newItemSupplierPhone,
-      location: newItemLocation,
-      ...(expiryEnabled ? { expiryDate: newItemExpiryDate } : {}),
-    });
-    setShowNewItemModal(false);
-    setNewItemName('');
+    try {
+      await addInventoryItem({
+        name: newItemName,
+        category: newItemCategory,
+        sku: newItemSku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
+        stockQty: Number(newItemQty),
+        purchaseQty: Number(newItemQty),
+        unit: newItemUnit,
+        minThreshold: Number(newItemThreshold),
+        costPerUnit: Number(newItemCost),
+        supplier: newItemSupplier || 'General Aqua Supplier',
+        supplierPhone: newItemSupplierPhone,
+        location: newItemLocation,
+        ...(expiryEnabled ? { expiryDate: newItemExpiryDate } : {}),
+      });
+      setShowNewItemModal(false);
+      setNewItemName('');
+    } catch (error) {
+      window.alert(error.message || 'Inventory could not be saved.');
+    }
   };
 
   return (
@@ -155,42 +164,108 @@ export default function InventoryView({ onOpenPurchase }) {
 
       {/* KPI Cards: mobile-flexible responsive grid */}
       <div className="inventory-kpi-grid">
-        <div className="glass-surface water-buoyant inventory-kpi-card" style={{ padding: '12px 10px' }}>
-          <div className="inventory-kpi-title" style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}>
+        <div
+          className="glass-surface water-buoyant inventory-kpi-card"
+          style={{ padding: '12px 10px' }}
+        >
+          <div
+            className="inventory-kpi-title"
+            style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}
+          >
             Total Asset
           </div>
-          <div className="inventory-kpi-value" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#063B5C', marginTop: '3px', whiteSpace: 'nowrap' }}>
+          <div
+            className="inventory-kpi-value"
+            style={{
+              fontSize: '1.25rem',
+              fontWeight: 800,
+              color: '#063B5C',
+              marginTop: '3px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             ₹{Math.round(totalValue).toLocaleString('en-IN')}
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#087EA4', marginTop: '2px', whiteSpace: 'nowrap' }}>
+          <div
+            style={{
+              fontSize: '0.68rem',
+              color: '#087EA4',
+              marginTop: '2px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {inventory.length} distinct SKUs
           </div>
         </div>
 
-        <div className="glass-surface water-buoyant inventory-kpi-card" style={{ padding: '12px 10px' }}>
-          <div className="inventory-kpi-title" style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}>
+        <div
+          className="glass-surface water-buoyant inventory-kpi-card"
+          style={{ padding: '12px 10px' }}
+        >
+          <div
+            className="inventory-kpi-title"
+            style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}
+          >
             Feed in Silos
           </div>
-          <div className="inventory-kpi-value" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#087EA4', marginTop: '3px', whiteSpace: 'nowrap' }}>
+          <div
+            className="inventory-kpi-value"
+            style={{
+              fontSize: '1.25rem',
+              fontWeight: 800,
+              color: '#087EA4',
+              marginTop: '3px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {inventory
               .filter((i) => i.category === 'Feed')
               .reduce((sum, i) => sum + i.stockQty, 0)
               .toLocaleString()}{' '}
             <span style={{ fontSize: '0.78rem' }}>kg</span>
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#16A085', marginTop: '2px', whiteSpace: 'nowrap' }}>
+          <div
+            style={{
+              fontSize: '0.68rem',
+              color: '#16A085',
+              marginTop: '2px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             ~14d buffer
           </div>
         </div>
 
-        <div className="glass-surface water-buoyant inventory-kpi-card" style={{ padding: '12px 10px' }}>
-          <div className="inventory-kpi-title" style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}>
+        <div
+          className="glass-surface water-buoyant inventory-kpi-card"
+          style={{ padding: '12px 10px' }}
+        >
+          <div
+            className="inventory-kpi-title"
+            style={{ fontSize: '0.74rem', color: '#547185', fontWeight: 600 }}
+          >
             Reorder Alerts
           </div>
-          <div className="inventory-kpi-value" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#E9A23B', marginTop: '3px', whiteSpace: 'nowrap' }}>
+          <div
+            className="inventory-kpi-value"
+            style={{
+              fontSize: '1.25rem',
+              fontWeight: 800,
+              color: '#E9A23B',
+              marginTop: '3px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {inventory.filter((i) => i.stockQty <= i.minThreshold).length}
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#547185', marginTop: '2px', whiteSpace: 'nowrap' }}>
+          <div
+            style={{
+              fontSize: '0.68rem',
+              color: '#547185',
+              marginTop: '2px',
+              whiteSpace: 'nowrap',
+            }}
+          >
             Low stock alerts
           </div>
         </div>
@@ -352,7 +427,10 @@ export default function InventoryView({ onOpenPurchase }) {
               >
                 <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
                   <div>
-                    Rate: <strong style={{ color: '#063B5C' }}>₹{item.costPerUnit.toFixed(2)}/{item.unit}</strong>
+                    Rate:{' '}
+                    <strong style={{ color: '#063B5C' }}>
+                      ₹{item.costPerUnit.toFixed(2)}/{item.unit}
+                    </strong>
                   </div>
                   {item.supplier && (
                     <div
@@ -609,7 +687,11 @@ export default function InventoryView({ onOpenPurchase }) {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary" style={{ minWidth: 0, textAlign: 'center' }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ minWidth: 0, textAlign: 'center' }}
+                >
                   Save Adjustment
                 </button>
               </div>
@@ -659,7 +741,14 @@ export default function InventoryView({ onOpenPurchase }) {
                     onChange={(e) => setNewItemCategory(e.target.value)}
                     options={(masterData.category.length
                       ? masterData.category
-                      : ['Feed', 'Water Treatment', 'Emergency Supplies', 'Supplements', 'Equipment', 'Fish Species']
+                      : [
+                          'Feed',
+                          'Water Treatment',
+                          'Emergency Supplies',
+                          'Supplements',
+                          'Equipment',
+                          'Fish Species',
+                        ]
                     ).map((value) => ({ value, label: value }))}
                   />
                 </div>
@@ -773,9 +862,7 @@ export default function InventoryView({ onOpenPurchase }) {
                     onChange={(e) => setNewItemExpiryDate(e.target.value)}
                     required
                   />
-                  <div style={{ fontSize: '0.72rem', color: '#547185', marginTop: '4px' }}>
-
-                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#547185', marginTop: '4px' }}></div>
                 </div>
               )}
 
@@ -796,7 +883,11 @@ export default function InventoryView({ onOpenPurchase }) {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary" style={{ minWidth: 0, textAlign: 'center' }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ minWidth: 0, textAlign: 'center' }}
+                >
                   Create Item
                 </button>
               </div>
@@ -905,9 +996,9 @@ export default function InventoryView({ onOpenPurchase }) {
                           const stockAfterPurchase = Math.min(
                             Number(detailsItem.stockQty) || 0,
                             (Number(detailsItem.purchaseQty) || 0) +
-                            itemPurchases
-                              .slice(0, itemPurchases.length - index)
-                              .reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0),
+                              itemPurchases
+                                .slice(0, itemPurchases.length - index)
+                                .reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0),
                           );
                           const cumulativeAsset =
                             stockAfterPurchase * (Number(purchase.unitPrice) || currentUnitCost);

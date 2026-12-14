@@ -4,7 +4,15 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'google-apps-script/**'] },
+  {
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'google-apps-script/**',
+      '.npm-cache/**',
+      'supabase/.temp/**',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['src/**/*.{js,jsx}'],
@@ -23,7 +31,7 @@ export default [
     },
   },
   {
-    files: ['backend/**/*.mjs'],
+    files: ['backend/**/*.mjs', 'tests/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

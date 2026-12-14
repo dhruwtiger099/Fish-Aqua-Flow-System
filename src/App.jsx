@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useFarm } from './context/FarmContext';
+import { FarmProvider, useFarm } from './context/FarmContext';
+import { bindFarmCache, clearFarmData } from './services/sessionData';
+import { fetchFarmAccess } from './services/googleSheets';
 import BackgroundWaves from './components/BackgroundWaves';
 import Navbar from './components/Navbar';
 import AppSkeleton from './components/AppSkeleton';
@@ -37,19 +39,10 @@ import PurchaseModal from './components/PurchaseModal';
 import FeedingModal from './components/FeedingModal';
 import HarvestSaleModal from './components/HarvestSaleModal';
 import SearchModal from './components/SearchModal';
-import { getSession, signIn, signUp, signOut } from './services/auth';
+import { getSession, signIn, signUp, signOut, supabase } from './services/auth';
 
-export default function App() {
-  const {
-    activeTab,
-    selectedPondModal,
-    setSelectedPondModal,
-    syncState,
-    setCurrentUser,
-    addToast,
-  } = useFarm();
-  const [authenticated, setAuthenticated] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
+function FarmApp({ onLogout }) {
+  const { activeTab, selectedPondModal, setSelectedPondModal, syncState, addToast } = useFarm();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= DESKTOP_MIN_WIDTH);
@@ -61,56 +54,11 @@ export default function App() {
   const [hasActiveOverlay, setHasActiveOverlay] = useState(false);
   const lastBackPressTimeRef = React.useRef(0);
 
-  useEffect(() => {
-    getSession()
-      .then((session) => {
-        if (session.user?.name) {
-          setCurrentUser({
-            id: 'authenticated-user',
-            name: session.user.name,
-            role: 'Farm User',
-            avatar: session.user.name
-              .split(/\s+/)
-              .map((part) => part[0])
-              .join('')
-              .slice(0, 2)
-              .toUpperCase(),
-          });
-        }
-        setAuthenticated(true);
-      })
-      .catch(() => setAuthenticated(false))
-      .finally(() => setAuthLoading(false));
-  }, []);
-
-  const handleLogin = async ({ identifier, password, remember }) => {
-    const session = await signIn({ identifier, password, remember });
-    if (session.user?.name) {
-      setCurrentUser({
-        id: 'authenticated-user',
-        name: session.user.name,
-        role: 'Farm User',
-        avatar: session.user.name
-          .split(/\s+/)
-          .map((part) => part[0])
-          .join('')
-          .slice(0, 2)
-          .toUpperCase(),
-      });
-    }
-    setAuthenticated(true);
-  };
-
-  const handleSignup = async (details) => {
-    return signUp(details);
-  };
-
   const handleLogout = async () => {
     try {
-      await signOut();
-      setAuthenticated(false);
-    } catch (error) {
-      addToast(error.message || 'Logout failed. Please try again.', 'warning');
+      await onLogout();
+    } catch {
+      addToast('Sign out could not be completed. Please try again.', 'warning');
     }
   };
 
@@ -270,7 +218,7 @@ export default function App() {
         lastBackPressTimeRef.current = now;
         window.history.pushState({ appHome: true }, '');
         if (addToast) {
-          addToast('Press back again to exit Aqua Flow', 'info');
+          addToast('Press back again to exit Sinha Fisheries & Infrastructure', 'info');
         }
       }
     };
@@ -278,9 +226,6 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [isAnyModalOpen, sidebarOpen, addToast]);
-
-  if (authLoading) return <AppSkeleton />;
-  if (!authenticated) return <LoginView onLogin={handleLogin} onSignup={handleSignup} />;
 
   const renderActiveView = () => {
     switch (activeTab) {
@@ -371,9 +316,7 @@ export default function App() {
 
         {/* Ghost styled subtle copyright footer */}
         <footer className="app-footer-copyright">
-          <span>
-            Copyright © 2026 Bhupendra Dhruw. All Rights Reserved.
-          </span>
+          <span>Copyright © 2026 Bhupendra Dhruw. All Rights Reserved.</span>
         </footer>
       </div>
 
@@ -412,5 +355,67 @@ export default function App() {
       {/* Toast notifications */}
       <Toast />
     </div>
+  );
+}
+
+export default function App() {
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    const restore = () =>
+      getSession()
+        .then(async (next) => {
+          const access = await fetchFarmAccess();
+          if (!active) return;
+          if (access && access.userId !== next.user.id)
+            throw new Error('Account verification failed');
+          next.user.role = access?.role;
+          bindFarmCache(next.user.id || next.user.email, localStorage, access?.role === 'admin');
+          setSession(next);
+        })
+        .catch(() => {
+          if (active) setSession(null);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    restore();
+    const expire = () => {
+      if (!active) return;
+      setSession(null);
+      clearFarmData();
+    };
+    const subscription = supabase?.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') expire();
+      // Run provider calls outside the auth callback to avoid auth-client locks.
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') queueMicrotask(restore);
+    });
+    window.addEventListener('aquaflow-auth-expired', expire);
+    return () => {
+      active = false;
+      subscription?.data.subscription.unsubscribe();
+      window.removeEventListener('aquaflow-auth-expired', expire);
+    };
+  }, []);
+  const login = async (credentials) => {
+    const next = await signIn(credentials);
+    const access = await fetchFarmAccess();
+    if (access && access.userId !== next.user.id) throw new Error('Account verification failed');
+    next.user.role = access?.role;
+    bindFarmCache(next.user.id || next.user.email, localStorage, access?.role === 'admin');
+    setSession(next);
+  };
+  const logout = async () => {
+    await signOut();
+    setSession(null);
+    clearFarmData();
+  };
+  if (loading) return <AppSkeleton />;
+  if (!session) return <LoginView onLogin={login} onSignup={signUp} />;
+  return (
+    <FarmProvider key={session.user.id || session.user.email} user={session.user}>
+      <FarmApp onLogout={logout} />
+    </FarmProvider>
   );
 }

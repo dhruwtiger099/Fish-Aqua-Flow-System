@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useFarm } from '../context/FarmContext';
 import {
   X,
@@ -15,6 +15,7 @@ import PremiumSelect from './PremiumSelect';
 
 export default function FeedingModal({ initialPond, onClose }) {
   const { ponds, inventory, logFeeding } = useFarm();
+  const submissionIds = useRef({});
 
   const [cycles, setCycles] = useState(() => {
     try {
@@ -75,8 +76,9 @@ export default function FeedingModal({ initialPond, onClose }) {
     return inventory.find((i) => i.id === selectedFeedItemId);
   }, [inventory, selectedFeedItemId]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const entries = formPonds.filter(
       (pond) => pondFeeds[pond.id] && Number(pondQuantities[pond.id]) > 0,
     );
@@ -86,23 +88,31 @@ export default function FeedingModal({ initialPond, onClose }) {
     }
     setIsSubmitting(true);
     setSubmitError('');
-    entries.forEach((pond) => {
-      const feedItemId = pondFeeds[pond.id];
-      const feed = inventory.find((item) => item.id === feedItemId);
-      logFeeding({
-        pondId: pond.id,
-        pondName: pond.displayName,
-        cycle: selectedCycle?.id || '',
-        cycleName: selectedCycle?.id || '',
-        fishName: selectedCycleFishName,
-        feedItemId,
-        feedItem: feed?.name || 'Standard Pellets',
-        quantityKg: Number(pondQuantities[pond.id]),
-        date: feedingDate,
-      });
-    });
-
-    onClose();
+    try {
+      for (const pond of entries) {
+        const feedItemId = pondFeeds[pond.id];
+        const feed = inventory.find((item) => item.id === feedItemId);
+        submissionIds.current[pond.id] ||= crypto.randomUUID();
+        await logFeeding({
+          submissionId: submissionIds.current[pond.id],
+          pondId: pond.id,
+          pondName: pond.displayName,
+          cycle: selectedCycle?.id || '',
+          cycleName: selectedCycle?.id || '',
+          fishName: selectedCycleFishName,
+          feedItemId,
+          feedItem: feed?.name || 'Standard Pellets',
+          quantityKg: Number(pondQuantities[pond.id]),
+          date: feedingDate,
+        });
+        setPondQuantities((previous) => ({ ...previous, [pond.id]: '' }));
+      }
+      onClose();
+    } catch (error) {
+      setSubmitError(error.message || 'Feeding could not be saved.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -140,9 +150,7 @@ export default function FeedingModal({ initialPond, onClose }) {
             </div>
             <div>
               <h2 style={{ fontSize: '1.35rem', color: '#063B5C' }}>Log Feed Ration</h2>
-              <p style={{ fontSize: '0.82rem', color: '#547185' }}>
-
-              </p>
+              <p style={{ fontSize: '0.82rem', color: '#547185' }}></p>
             </div>
           </div>
 

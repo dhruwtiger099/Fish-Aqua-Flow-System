@@ -199,7 +199,7 @@ export default function LoginView({ onLogin, onSignup }) {
             {isSubmitting
               ? 'Please wait…'
               : mode === 'login'
-                ? 'Sign in to Aqua Flow'
+                ? 'Sign in to Sinha Fisheries & Infrastructure'
                 : 'Create farm account'}
           </button>
         </form>

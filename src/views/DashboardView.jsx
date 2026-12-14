@@ -45,7 +45,7 @@ export default function DashboardView({ onOpenPurchase, onOpenFeeding, onOpenHar
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Droplets size={18} aria-hidden="true" />
               <h1 style={{ fontSize: '1.25rem', color: '#063B5C', lineHeight: 1.15 }}>
-                Aquaculture Center
+                Sinha Fisheries Dashboard
               </h1>
             </div>
             <p

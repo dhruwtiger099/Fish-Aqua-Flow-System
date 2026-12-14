@@ -25,3 +25,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Workspace npm cache
+.npm-cache/
+supabase/.temp/

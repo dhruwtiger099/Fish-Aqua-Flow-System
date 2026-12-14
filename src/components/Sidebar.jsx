@@ -150,7 +150,7 @@ export default function Sidebar({ isOpen, collapsed = false, onClose }) {
                     color: '#FFFFFF',
                   }}
                 >
-                  Aqua Flow System
+                  Sinha Fisheries & Infrastructure
                 </div>
                 <div className="sidebar-brand-subtitle" style={{ fontSize: '0.72rem', color: '#C2E2EC', fontWeight: 500 }}>
 

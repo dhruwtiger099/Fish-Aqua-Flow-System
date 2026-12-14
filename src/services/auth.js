@@ -5,6 +5,20 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+if (SUPABASE_KEY?.startsWith('sb_secret_'))
+  throw new Error('Private API keys cannot be used in the browser');
+if (SUPABASE_KEY?.startsWith('eyJ')) {
+  try {
+    const payload = JSON.parse(
+      atob(SUPABASE_KEY.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')),
+    );
+    if (payload.role === 'service_role')
+      throw new Error('Private API keys cannot be used in the browser');
+  } catch (error) {
+    if (error.message.includes('Private API')) throw error;
+  }
+}
+
 export const supabase =
   SUPABASE_URL && SUPABASE_KEY
     ? createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -16,7 +30,8 @@ export const supabase =
     : null;
 
 const AUTH_BASE = import.meta.env.VITE_AUTH_API_URL || '/api/auth';
-const USE_LOCAL_DEV_AUTH = import.meta.env.DEV && !import.meta.env.VITE_AUTH_API_URL && !supabase;
+const USE_LOCAL_DEV_AUTH =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEV_AUTH === 'true' && !supabase;
 const LOCAL_ACCOUNT_KEY = 'aquaflow_dev_account';
 const LOCAL_SESSION_KEY = 'aquaflow_dev_session';
 
@@ -59,7 +74,12 @@ async function localSignUp(credentials) {
   return {
     ok: true,
     requiresEmailVerification: false,
-    user: { name: account.name, username: account.username, email: account.email },
+    user: {
+      id: `local:${account.username}`,
+      name: account.name,
+      username: account.username,
+      email: account.email,
+    },
   };
 }
 
@@ -77,7 +97,12 @@ async function localSignIn(credentials) {
   (credentials.remember ? localStorage : sessionStorage).setItem(LOCAL_SESSION_KEY, token);
   return {
     ok: true,
-    user: { name: account.name, username: account.username, email: account.email },
+    user: {
+      id: `local:${account.username}`,
+      name: account.name,
+      username: account.username,
+      email: account.email,
+    },
   };
 }
 
@@ -121,14 +146,15 @@ export async function signIn(credentials) {
         throw new Error('Invalid email or password.');
       }
       if (error.message.toLowerCase().includes('email not confirmed')) {
-        throw new Error('Please confirm your email or disable email confirmation in Supabase Auth.');
+        throw new Error('Please confirm your email before signing in.');
       }
-      throw new Error(error.message || 'Authentication failed.');
+      throw new Error('Sign in could not be completed. Please try again.');
     }
     const user = data.user;
     return {
       ok: true,
       user: {
+        id: user.id,
         name: user.user_metadata?.name || user.email?.split('@')[0] || 'Farm User',
         username: user.user_metadata?.username || user.email,
         email: user.email,
@@ -153,12 +179,13 @@ export async function signUp(credentials) {
       },
     });
     if (error) {
-      throw new Error(error.message || 'Failed to create account.');
+      throw new Error('Account registration could not be completed. Please try again.');
     }
     return {
       ok: true,
       requiresEmailVerification: !data.session,
       user: {
+        id: data.user?.id,
         name: input.name,
         username: input.username,
         email: input.email,
@@ -185,14 +212,15 @@ export async function signOut() {
 
 export async function getSession() {
   if (supabase) {
-    const { data, error } = await supabase.auth.getSession();
-    if (error || !data?.session?.user) {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data?.user) {
       throw new Error('No session');
     }
-    const user = data.session.user;
+    const user = data.user;
     return {
       ok: true,
       user: {
+        id: user.id,
         name: user.user_metadata?.name || user.email?.split('@')[0] || 'Farm User',
         username: user.user_metadata?.username || user.email,
         email: user.email,
@@ -202,8 +230,23 @@ export async function getSession() {
   if (USE_LOCAL_DEV_AUTH) {
     const account = JSON.parse(localStorage.getItem(LOCAL_ACCOUNT_KEY) || 'null');
     return localSessionExists() && account
-      ? Promise.resolve({ ok: true, user: account })
+      ? Promise.resolve({
+          ok: true,
+          user: {
+            id: `local:${account.username}`,
+            name: account.name,
+            username: account.username,
+            email: account.email,
+          },
+        })
       : Promise.reject(new Error('No session'));
   }
   return authRequest('/session');
+}
+
+export async function getAccessToken() {
+  if (!supabase) throw new Error('Secure data access requires configured authentication');
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data?.session?.access_token) throw new Error('Please sign in again');
+  return data.session.access_token;
 }

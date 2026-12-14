@@ -1,5 +1,5 @@
 {
-  "name": "fish-fms",
+  "name": "Sinha fisheries And Infrastructure",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "node backend/scripts/migrate-from-sheets.mjs",
     "db:migrate:apply": "node backend/scripts/migrate-from-sheets.mjs --apply",
-    "load:test": "k6 run load-tests/k6.js"
+    "load:test": "k6 run load-tests/k6.js",
+    "test:security": "node --test tests/security/*.test.mjs",
+    "test:browser": "node tests/security/browser.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -24,7 +26,8 @@
     "globals": "^17.14.0",
     "prettier": "^3.9.10",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "playwright": "1.66.0"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
@@ -35,5 +38,10 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.6"
+  },
+  "overrides": {
+    "ws": "8.23.2",
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.13"
   }
 }

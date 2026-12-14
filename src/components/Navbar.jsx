@@ -35,7 +35,7 @@ export default function Navbar({ onToggleSidebar, onOpenSearchModal, onLogout })
       }
     } else {
       alert(
-        'To install AquaFlow on your phone:\n\n1. Tap your browser menu (3 dots ⋮ at top right)\n2. Select "Install app" or "Add to Home screen" 📲'
+        'To install Sinha Fisheries & Infrastructure on your phone:\n\n1. Tap your browser menu (3 dots ⋮ at top right)\n2. Select "Install app" or "Add to Home screen" 📲'
       );
     }
   };
@@ -104,7 +104,7 @@ export default function Navbar({ onToggleSidebar, onOpenSearchModal, onLogout })
                 whiteSpace: 'nowrap',
               }}
             >
-              Aqua Flow System
+              Sinha Fisheries & Infrastructure
             </span>
           </div>
         </div>
@@ -177,8 +177,8 @@ export default function Navbar({ onToggleSidebar, onOpenSearchModal, onLogout })
             onClick={handleInstallClick}
             type="button"
             className="navbar-install-btn"
-            aria-label="Install Aqua Flow App"
-            title="Install Aqua Flow App"
+            aria-label="Install Sinha Fisheries & Infrastructure App"
+            title="Install Sinha Fisheries & Infrastructure App"
           >
             <Download size={18} color="#FFFFFF" strokeWidth={2.4} />
           </button>

@@ -291,7 +291,7 @@ export default function SearchModal({ isOpen, onClose, onSelectPond }) {
           }}
         >
           <span>Press ESC to close</span>
-          <span>Aqua Flow System Instant Index</span>
+          <span>Sinha Fisheries & Infrastructure Instant Index</span>
         </div>
       </div>
     </div>

@@ -75,7 +75,12 @@ export default function FishTransfersView({ onOpenHarvest }) {
   const fishSpecies = Array.from(
     new Set(
       inventory
-        .filter((item) => String(item.category || '').trim().toLowerCase() === 'fish species')
+        .filter(
+          (item) =>
+            String(item.category || '')
+              .trim()
+              .toLowerCase() === 'fish species',
+        )
         .map((item) => String(item.name || item.itemName || '').trim())
         .filter(Boolean),
     ),
@@ -92,7 +97,7 @@ export default function FishTransfersView({ onOpenHarvest }) {
     return () => window.removeEventListener('aquaflow-cycle-updated', refresh);
   }, []);
   const nextId = () => `Cycle - ${String(cycles.length + 1).padStart(3, '0')}`;
-  const createCycle = (e) => {
+  const createCycle = async (e) => {
     e.preventDefault();
     const newCycle = {
       id: nextId(),
@@ -108,11 +113,13 @@ export default function FishTransfersView({ onOpenHarvest }) {
       pondBWeight: 0,
       note: newForm.note,
     };
+    try {
+      if (isSheetsConfigured) await addFishLifecycleCycleToSheet(newCycle);
+    } catch (error) {
+      window.alert(error.message || 'Cycle could not be saved.');
+      return;
+    }
     save([newCycle, ...cycles]);
-    if (isSheetsConfigured)
-      addFishLifecycleCycleToSheet(newCycle).catch((error) =>
-        console.warn('Fish lifecycle sheet write failed:', error),
-      );
     updatePond('pond-2', {
       estimatedBiomassKg: (pondsafe('pond-2')?.estimatedBiomassKg || 0) + newCycle.nurseryWeight,
       liveStockCount: (pondsafe('pond-2')?.liveStockCount || 0) + newCycle.nurseryFishCount,
@@ -138,7 +145,7 @@ export default function FishTransfersView({ onOpenHarvest }) {
       [otherField]: Math.max(0, total - numericValue),
     }));
   };
-  const completeShift = (e) => {
+  const completeShift = async (e) => {
     e.preventDefault();
     const isNurserySplit = shiftCycle.status === 'nursery-pending';
     const totalWeight = Number(shiftForm.totalWeight) || 0;
@@ -151,16 +158,52 @@ export default function FishTransfersView({ onOpenHarvest }) {
     const count = isNurserySplit ? pondBQty : Number(shiftCycle.nurseryFishCount) || 0;
     const fromPond = isNurserySplit ? 'pond-2' : 'pond-1';
     const toPond = isNurserySplit ? 'pond-3' : 'pond-3';
+    const nextCycles = cycles.map((cycle) => {
+      if (cycle.id !== shiftCycle.id) return cycle;
+      return isNurserySplit
+        ? {
+            ...cycle,
+            status: 'pond-b-pending',
+            stage: 'Pond A + Pond B',
+            pondADate: shiftForm.date,
+            pondAWeight,
+            pondAQty,
+            pondBDate: shiftForm.date,
+            pondBWeight,
+            pondBQty,
+            totalShiftWeight: totalWeight,
+            totalShiftQty: totalQty,
+            nurseryShiftNote: shiftForm.note,
+            note: shiftForm.note || cycle.note,
+          }
+        : {
+            ...cycle,
+            status: 'pond-b-pending',
+            stage: 'Grow-out / Adult (Pond B)',
+            pondBDate: shiftForm.date,
+            pondBWeight: weight,
+            pondBQty: count,
+            pondAShiftNote: shiftForm.note,
+          };
+    });
+    const updatedCycle = nextCycles.find((cycle) => cycle.id === shiftCycle.id);
+    try {
+      if (isSheetsConfigured) await updateFishLifecycleCycleOnSheet(updatedCycle);
+    } catch (error) {
+      window.alert(error.message || 'Pond shift could not be saved.');
+      return;
+    }
+    save(nextCycles);
     updatePond(fromPond, {
       estimatedBiomassKg: Math.max(
         0,
         (pondsafe(fromPond)?.estimatedBiomassKg || 0) -
-        (isNurserySplit ? shiftCycle.nurseryWeight : shiftCycle.pondAWeight),
+          (isNurserySplit ? shiftCycle.nurseryWeight : shiftCycle.pondAWeight),
       ),
       liveStockCount: Math.max(
         0,
         (pondsafe(fromPond)?.liveStockCount || 0) -
-        (isNurserySplit ? shiftCycle.nurseryFishCount : count),
+          (isNurserySplit ? shiftCycle.nurseryFishCount : count),
       ),
     });
     if (isNurserySplit) {
@@ -173,40 +216,6 @@ export default function FishTransfersView({ onOpenHarvest }) {
       estimatedBiomassKg: (pondsafe(toPond)?.estimatedBiomassKg || 0) + weight,
       liveStockCount: (pondsafe(toPond)?.liveStockCount || 0) + count,
     });
-    const nextCycles = cycles.map((cycle) => {
-      if (cycle.id !== shiftCycle.id) return cycle;
-      return isNurserySplit
-        ? {
-          ...cycle,
-          status: 'pond-b-pending',
-          stage: 'Pond A + Pond B',
-          pondADate: shiftForm.date,
-          pondAWeight,
-          pondAQty,
-          pondBDate: shiftForm.date,
-          pondBWeight,
-          pondBQty,
-          totalShiftWeight: totalWeight,
-          totalShiftQty: totalQty,
-          nurseryShiftNote: shiftForm.note,
-          note: shiftForm.note || cycle.note,
-        }
-        : {
-          ...cycle,
-          status: 'pond-b-pending',
-          stage: 'Grow-out / Adult (Pond B)',
-          pondBDate: shiftForm.date,
-          pondBWeight: weight,
-          pondBQty: count,
-          pondAShiftNote: shiftForm.note,
-        };
-    });
-    const updatedCycle = nextCycles.find((cycle) => cycle.id === shiftCycle.id);
-    save(nextCycles);
-    if (isSheetsConfigured)
-      updateFishLifecycleCycleOnSheet(updatedCycle).catch((error) =>
-        console.warn('Fish lifecycle sheet update failed:', error),
-      );
     setShiftCycle(null);
     setShiftForm({
       date: today(),
@@ -219,24 +228,26 @@ export default function FishTransfersView({ onOpenHarvest }) {
       note: '',
     });
   };
-  const completePondB = (cycle) => {
+  const completePondB = async (cycle) => {
     const nextCycles = cycles.map((item) =>
       item.id === cycle.id
         ? {
-          ...item,
-          status: 'completed',
-          stage: 'Harvested (Pond B)',
-          harvestDate: today(),
-          harvestWeight: cycle.pondBWeight,
-        }
+            ...item,
+            status: 'completed',
+            stage: 'Harvested (Pond B)',
+            harvestDate: today(),
+            harvestWeight: cycle.pondBWeight,
+          }
         : item,
     );
-    save(nextCycles);
     const updatedCycle = nextCycles.find((item) => item.id === cycle.id);
-    if (isSheetsConfigured)
-      updateFishLifecycleCycleOnSheet(updatedCycle).catch((error) =>
-        console.warn('Fish lifecycle sheet update failed:', error),
-      );
+    try {
+      if (isSheetsConfigured) await updateFishLifecycleCycleOnSheet(updatedCycle);
+    } catch (error) {
+      window.alert(error.message || 'Harvest stage could not be saved.');
+      return;
+    }
+    save(nextCycles);
   };
   const allRows = cycles.flatMap((cycle) => {
     const splitRows = [
@@ -285,7 +296,8 @@ export default function FishTransfersView({ onOpenHarvest }) {
     const rowIndex = rows.indexOf(row);
     return `${row.cycle.id}-${row.pond}-${rowIndex}`;
   });
-  const allSelected = selectableKeys.length > 0 && selectableKeys.every((key) => selectedHarvestKeys.includes(key));
+  const allSelected =
+    selectableKeys.length > 0 && selectableKeys.every((key) => selectedHarvestKeys.includes(key));
   const toggleSelectAll = () => {
     setSelectedHarvestKeys((current) =>
       allSelected
@@ -339,11 +351,7 @@ export default function FishTransfersView({ onOpenHarvest }) {
         <div className="fish-cycle-list-heading">
           <div>
             <h2>{tab === 'nursery' ? 'Nursery batches' : 'Pond batches'}</h2>
-            <small>
-              {tab === 'nursery'
-                ? ' '
-                : ' '}
-            </small>
+            <small>{tab === 'nursery' ? ' ' : ' '}</small>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {tab === 'pond' && selectedHarvestRows.length > 0 && (
@@ -363,7 +371,9 @@ export default function FishTransfersView({ onOpenHarvest }) {
           </div>
         </div>
         <div className="table-container">
-          <table className={`fms-table fish-cycle-table ${tab === 'pond' ? 'is-pond' : 'is-nursery'}`}>
+          <table
+            className={`fms-table fish-cycle-table ${tab === 'pond' ? 'is-pond' : 'is-nursery'}`}
+          >
             <thead>
               <tr>
                 <th>Cycle</th>
@@ -424,9 +434,9 @@ export default function FishTransfersView({ onOpenHarvest }) {
                           type="checkbox"
                           aria-label={`Select ${row.pond} harvest for ${cycle.id}`}
                           checked={selectedHarvestKeys.includes(`${cycle.id}-${row.pond}-${index}`)}
-                          disabled={
-                            Boolean(selectedHarvestCycleId && selectedHarvestCycleId !== cycle.id)
-                          }
+                          disabled={Boolean(
+                            selectedHarvestCycleId && selectedHarvestCycleId !== cycle.id,
+                          )}
                           onChange={() => toggleHarvestSelection(row, index)}
                           className="premium-checkbox"
                         />
@@ -455,9 +465,7 @@ export default function FishTransfersView({ onOpenHarvest }) {
         <div className="modal-overlay" onClick={() => setShowNew(false)}>
           <div className="modal-content fish-cycle-modal" onClick={(e) => e.stopPropagation()}>
             <ModalHeader title="New nursery cycle" close={() => setShowNew(false)} />
-            <p className="modal-help">
-
-            </p>
+            <p className="modal-help"></p>
             <form className="fish-transfer-form" onSubmit={createCycle}>
               <Field label="Stocking date">
                 <input
@@ -473,9 +481,18 @@ export default function FishTransfersView({ onOpenHarvest }) {
                   value={newForm.fishName}
                   onChange={(e) => setNewForm({ ...newForm, fishName: e.target.value })}
                   required
-                  placeholder={fishSpecies.length ? 'Select fish species' : 'Add Fish Species in Inventory first'}
+                  placeholder={
+                    fishSpecies.length
+                      ? 'Select fish species'
+                      : 'Add Fish Species in Inventory first'
+                  }
                   options={[
-                    { value: '', label: fishSpecies.length ? 'Select fish species' : 'Add Fish Species in Inventory first' },
+                    {
+                      value: '',
+                      label: fishSpecies.length
+                        ? 'Select fish species'
+                        : 'Add Fish Species in Inventory first',
+                    },
                     ...fishSpecies.map((species) => ({ value: species, label: species })),
                   ]}
                 />
@@ -669,7 +686,11 @@ function ModalActions({ cancel, submit }) {
       >
         Cancel
       </button>
-      <button className="btn btn-primary" type="submit" style={{ minWidth: 0, textAlign: 'center' }}>
+      <button
+        className="btn btn-primary"
+        type="submit"
+        style={{ minWidth: 0, textAlign: 'center' }}
+      >
         <CheckCircle2 size={16} /> {submit}
       </button>
     </div>

@@ -6,7 +6,7 @@ function SkeletonBlock({ className = '' }) {
 
 export default function AppSkeleton() {
   return (
-    <main className="app-skeleton" aria-label="Loading Aqua Flow dashboard" role="status">
+    <main className="app-skeleton" aria-label="Loading Sinha Fisheries & Infrastructure dashboard" role="status">
       <div className="app-skeleton__navbar">
         <div className="app-skeleton__brand">
           <SkeletonBlock className="app-skeleton__logo" />

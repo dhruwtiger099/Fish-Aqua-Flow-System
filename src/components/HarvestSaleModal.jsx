@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useFarm } from '../context/FarmContext';
 import {
   X,
@@ -34,6 +34,8 @@ export default function HarvestSaleModal({
       return [];
     }
   }, []);
+  const [submissionId] = useState(() => crypto.randomUUID());
+  const [fallbackBatchId] = useState(() => `HARV-${crypto.randomUUID()}`);
   const [selectedCycleId, setSelectedCycleId] = useState(initialCycle?.id || '');
   const [selectedFishName, setSelectedFishName] = useState('');
   const [harvestPonds, setHarvestPonds] = useState(
@@ -45,6 +47,7 @@ export default function HarvestSaleModal({
   const [buyerContact, setBuyerContact] = useState('');
   const [pricePerKg, setPricePerKg] = useState('');
   const [harvestCost, setHarvestCost] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState('Paid');
 
   const cycleFishName = (cycle) =>
@@ -64,16 +67,6 @@ export default function HarvestSaleModal({
       cycle.pondBWeight,
   );
 
-  useEffect(() => {
-    if (initialCycle?.id) setSelectedCycleId(initialCycle.id);
-    if (initialHarvestPonds?.length) setHarvestPonds(initialHarvestPonds);
-    else if (initialHarvestPond) setHarvestPonds([initialHarvestPond]);
-  }, [initialCycle, initialHarvestPonds, initialHarvestPond]);
-
-  useEffect(() => {
-    setSelectedFishName(cycleFishName(selectedCycle));
-  }, [selectedCycleId, cycles]);
-
   const grossRevenue = useMemo(() => {
     return (Number(weightKg) || 0) * (Number(pricePerKg) || 0);
   }, [weightKg, pricePerKg]);
@@ -88,29 +81,38 @@ export default function HarvestSaleModal({
     return c > 0 ? Math.round((w * 1000) / c) : 0;
   }, [weightKg, fishCount]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    recordSale({
-      pondId: selectedPond?.id || '',
-      pondName: selectedCycle?.id || harvestPonds.join(' + '),
-      cycleName: selectedCycle?.id || '',
-      harvestPonds,
-      species: cycleFishName(selectedCycle) || 'Market Fish',
-      batchNumber: selectedCycle?.id || `HARV-${Date.now().toString().slice(-4)}`,
-      weightKg: Number(weightKg),
-      fishCount: Number(fishCount),
-      buyerName,
-      buyerContact,
-      pricePerKg: Number(pricePerKg),
-      grossRevenue,
-      harvestCost: Number(harvestCost),
-      netProfit,
-      paymentStatus,
-    });
-    if (selectedCycle && onHarvestRecorded) {
-      harvestPonds.forEach((pondName) => onHarvestRecorded(selectedCycle.id, pondName));
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await recordSale({
+        submissionId,
+        pondId: selectedPond?.id || '',
+        pondName: selectedCycle?.id || harvestPonds.join(' + '),
+        cycleName: selectedCycle?.id || '',
+        harvestPonds,
+        species: cycleFishName(selectedCycle) || 'Market Fish',
+        batchNumber: selectedCycle?.id || fallbackBatchId,
+        weightKg: Number(weightKg),
+        fishCount: Number(fishCount),
+        buyerName,
+        buyerContact,
+        pricePerKg: Number(pricePerKg),
+        grossRevenue,
+        harvestCost: Number(harvestCost),
+        netProfit,
+        paymentStatus,
+      });
+      if (selectedCycle && onHarvestRecorded) {
+        harvestPonds.forEach((pondName) => onHarvestRecorded(selectedCycle.id, pondName));
+      }
+      onClose();
+    } catch (error) {
+      window.alert(error.message || 'The record could not be saved. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -150,9 +152,7 @@ export default function HarvestSaleModal({
               <h2 style={{ fontSize: '1.35rem', color: '#063B5C' }}>
                 Record Harvest & Market Sale
               </h2>
-              <p style={{ fontSize: '0.82rem', color: '#547185' }}>
-
-              </p>
+              <p style={{ fontSize: '0.82rem', color: '#547185' }}></p>
             </div>
           </div>
 
@@ -170,7 +170,9 @@ export default function HarvestSaleModal({
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="form-label">
-                <span className="form-field-icon"><CalendarDays size={14} /></span>
+                <span className="form-field-icon">
+                  <CalendarDays size={14} />
+                </span>
                 Cycle <span className="required-star">*</span>
               </label>
               {selectedCycle && (
@@ -183,7 +185,9 @@ export default function HarvestSaleModal({
               value={selectedCycleId}
               onChange={(e) => {
                 const nextId = e.target.value;
-                const nextCycle = cycles.find((cycle) => String(cycle.id).trim() === String(nextId).trim());
+                const nextCycle = cycles.find(
+                  (cycle) => String(cycle.id).trim() === String(nextId).trim(),
+                );
                 setSelectedCycleId(nextId);
                 setSelectedFishName(cycleFishName(nextCycle));
               }}
@@ -223,7 +227,12 @@ export default function HarvestSaleModal({
           </div>
 
           <div className="form-group">
-            <label className="form-label"><span className="form-field-icon"><Fish size={14} /></span>Fish Name / Species</label>
+            <label className="form-label">
+              <span className="form-field-icon">
+                <Fish size={14} />
+              </span>
+              Fish Name / Species
+            </label>
             <input
               className="form-input"
               value={selectedFishName || cycleFishName(selectedCycle)}
@@ -234,7 +243,9 @@ export default function HarvestSaleModal({
 
           <div className="form-group">
             <label className="form-label">
-              <span className="form-field-icon"><WalletCards size={14} /></span>
+              <span className="form-field-icon">
+                <WalletCards size={14} />
+              </span>
               Harvest Pond
             </label>
             <div className="harvest-pond-summary-list" aria-label="Selected harvest ponds">
@@ -250,7 +261,9 @@ export default function HarvestSaleModal({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
             <div className="form-group">
               <label className="form-label">
-                <span className="form-field-icon"><Scale size={14} /></span>
+                <span className="form-field-icon">
+                  <Scale size={14} />
+                </span>
                 Harvest Weight (kg) <span className="required-star">*</span>
               </label>
               <input
@@ -267,7 +280,9 @@ export default function HarvestSaleModal({
 
             <div className="form-group">
               <label className="form-label">
-                <span className="form-field-icon"><Fish size={14} /></span>
+                <span className="form-field-icon">
+                  <Fish size={14} />
+                </span>
                 Estimated Fish Count <span className="required-star">*</span>
               </label>
               <input
@@ -293,7 +308,7 @@ export default function HarvestSaleModal({
                 className="form-select"
                 style={{ display: 'none' }}
                 value=""
-                onChange={() => { }}
+                onChange={() => {}}
               >
                 <option value="Grade A (>500g)">Grade A (&gt;500g Prime Select)</option>
                 <option value="Grade B (350-500g)">Grade B (350–500g Standard)</option>
@@ -335,7 +350,12 @@ export default function HarvestSaleModal({
             </div>
 
             <div className="form-group">
-              <label className="form-label"><span className="form-field-icon"><Phone size={14} /></span>Buyer Mobile</label>
+              <label className="form-label">
+                <span className="form-field-icon">
+                  <Phone size={14} />
+                </span>
+                Buyer Mobile
+              </label>
               <input
                 type="tel"
                 className="form-input"
@@ -441,7 +461,12 @@ export default function HarvestSaleModal({
             >
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" style={{ minWidth: 0, textAlign: 'center' }}>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="btn btn-primary"
+              style={{ minWidth: 0, textAlign: 'center' }}
+            >
               <CheckCircle2 size={16} />
               <span>Record Sale & Deduct Biomass</span>
             </button>

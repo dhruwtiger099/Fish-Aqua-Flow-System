@@ -44,7 +44,7 @@ const CLEAN_PONDS = INITIAL_PONDS.map((pond) => ({
   waterQuality: { do: 0, temp: 0, ph: 0, ammonia: 0, nitrite: 0, salinity: 0, transparencyCm: 0 },
 }));
 
-export function FarmProvider({ children }) {
+export function FarmProvider({ children, user }) {
   try {
     if (localStorage.getItem('aquaflow_data_version') !== CLEAN_DATA_VERSION) {
       [
@@ -77,7 +77,17 @@ export function FarmProvider({ children }) {
   const [feedingLogs, setFeedingLogs] = useState(() => getStored('feeding_logs', []));
   const [sales, setSales] = useState(() => getStored('sales', []));
   const [expenses, setExpenses] = useState(() => getStored('expenses', []));
-  const [currentUser, setCurrentUser] = useState(USER_ROLES[0]);
+  const [currentUser, setCurrentUser] = useState(() => ({
+    ...USER_ROLES[0],
+    ...user,
+    role: user?.role === 'admin' ? 'Farm Admin' : 'Farm User',
+    avatar: (user?.name || 'FU')
+      .split(/\s+/)
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase(),
+  }));
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedPondModal, setSelectedPondModal] = useState(null);
   const [toasts, setToasts] = useState([]);
@@ -120,8 +130,9 @@ export function FarmProvider({ children }) {
   useEffect(() => {
     if (!isSheetsConfigured) return;
     let syncInFlight = false;
+    let disposed = false;
     const syncInventory = () => {
-      if (syncInFlight) return Promise.resolve();
+      if (disposed || syncInFlight) return Promise.resolve();
       syncInFlight = true;
       return Promise.all([
         fetchInventoryFromSheet(dataLimit),
@@ -133,6 +144,7 @@ export function FarmProvider({ children }) {
         fetchSheetFromSheet('Harvesting', dataLimit),
       ])
         .then(([data, purchaseData, master, feedData, lifecycleData, expenseData, harvestData]) => {
+          if (disposed) return;
           if (master?.headers && master?.rows) {
             const columns = {
               category: 'Category',
@@ -242,7 +254,8 @@ export function FarmProvider({ children }) {
                 pondName: row[index.Pond] || '',
                 pondId:
                   { Nursery: 'pond-2', 'Pond A': 'pond-1', 'Pond B': 'pond-3' }[row[index.Pond]] ||
-                  ponds.find((pond) => pond.name === row[index.Pond])?.id || '',
+                  ponds.find((pond) => pond.name === row[index.Pond])?.id ||
+                  '',
                 cycle: row[index.Cycle] || '',
                 cycleName: row[index.Cycle] || '',
                 fishName: row[index['Fish Name / Species']] || '',
@@ -373,6 +386,7 @@ export function FarmProvider({ children }) {
     window.addEventListener('online', refreshOnFocus);
     const intervalId = window.setInterval(syncInventory, 30_000);
     return () => {
+      disposed = true;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', refreshOnFocus);
       window.removeEventListener('online', refreshOnFocus);
@@ -415,7 +429,7 @@ export function FarmProvider({ children }) {
   };
 
   // Inventory actions
-  const addInventoryItem = (item) => {
+  const addInventoryItem = async (item) => {
     const newItem = {
       ...item,
       id: `inv-${Date.now()}`,
@@ -425,29 +439,28 @@ export function FarmProvider({ children }) {
       costPerUnit: Number(item.costPerUnit) || 0,
       lastRestocked: new Date().toISOString().split('T')[0],
     };
+    await addInventoryToSheet(newItem);
     setInventory((prev) => [newItem, ...prev]);
-    addInventoryToSheet(newItem)?.catch((error) =>
-      console.warn('Google Sheet write failed:', error),
-    );
     addToast(`Added "${newItem.name}" to inventory`, 'success');
     return newItem;
   };
 
-  const adjustStock = (itemId, deltaQty, reason = '') => {
-    setInventory((prev) =>
-      prev.map((item) => {
-        if (item.id === itemId) {
-          const newQty = Math.max(0, (item.stockQty || 0) + Number(deltaQty));
-          return { ...item, stockQty: newQty };
-        }
-        return item;
-      }),
+  const adjustStock = async (itemId, deltaQty) => {
+    const item = inventory.find((entry) => entry.id === itemId);
+    const next = Number(item?.stockQty) + Number(deltaQty);
+    if (!item || !Number.isFinite(next) || next < 0)
+      throw new Error('Enter a valid stock adjustment.');
+    const saved = await updateInventoryStock(item, next);
+    setInventory((previous) =>
+      previous.map((entry) =>
+        entry.id === itemId ? { ...entry, stockQty: saved?.currentStock ?? next } : entry,
+      ),
     );
-    addToast(`Stock adjusted (${deltaQty > 0 ? '+' : ''}${deltaQty})`, 'info');
+    addToast('Stock adjusted successfully', 'info');
   };
 
   // Purchase record workflow
-  const addPurchase = (purchaseData) => {
+  const addPurchase = async (purchaseData) => {
     const qty = Number(purchaseData.quantity) || 0;
     const rate = Number(purchaseData.unitPrice) || 0;
     const taxRate = Number(purchaseData.taxRate) || 0;
@@ -481,13 +494,8 @@ export function FarmProvider({ children }) {
       receivedBy: currentUser.name,
     };
 
+    const savedPurchase = await addPurchaseOrderToSheet(newPurchase);
     setPurchases((prev) => [newPurchase, ...prev]);
-    addPurchaseOrderToSheet(newPurchase)
-      ?.then(() => addToast(`Purchase Order saved to Google Sheet`, 'success'))
-      .catch((error) => {
-        console.warn('Purchase Order sheet write failed:', error);
-        addToast(`Purchase Order sheet update failed: ${error.message}`, 'warning');
-      });
 
     // If purchase is received, automatically increase inventory
     if (newPurchase.status === 'Received' && newPurchase.itemId) {
@@ -498,10 +506,8 @@ export function FarmProvider({ children }) {
             (newPurchase.itemSku && item.sku === newPurchase.itemSku) ||
             item.name === newPurchase.itemName
           ) {
-            const updatedStock = (Number(item.stockQty) || 0) + qty;
-            updateInventoryStock(item, updatedStock)?.catch((error) =>
-              console.warn('Google Sheet purchase stock update failed:', error),
-            );
+            const updatedStock = savedPurchase?.currentStock ?? (Number(item.stockQty) || 0) + qty;
+
             return {
               ...item,
               stockQty: updatedStock,
@@ -522,7 +528,7 @@ export function FarmProvider({ children }) {
     if (
       newPurchase.status === 'Received' &&
       !newPurchase.itemId &&
-      newPurchase.purchaseType !== 'Fish Buy'
+      !['Fish Buy', 'Fish Species'].includes(newPurchase.purchaseType)
     ) {
       setInventory((prev) => {
         const existing = prev.find(
@@ -565,14 +571,15 @@ export function FarmProvider({ children }) {
       `Purchase ${poNumber} recorded (₹${newPurchase.totalAmount.toLocaleString('en-IN')})`,
       'success',
     );
-    return newPurchase;
+    return { ...newPurchase, lifecycleCycle: savedPurchase?.lifecycleCycle };
   };
 
   // Feeding workflow
-  const logFeeding = (feedData) => {
+  const logFeeding = async (feedData) => {
     const feedQty = Number(feedData.quantityKg) || 0;
     const newLog = {
       ...feedData,
+      feedSku: inventory.find((item) => item.id === feedData.feedItemId)?.sku || '',
       id: `feed-log-${Date.now()}`,
       date: feedData.date || new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -581,13 +588,9 @@ export function FarmProvider({ children }) {
       fcrEstimate: feedData.fcrEstimate || 1.25,
     };
 
+    const saved = await addFeedCycleToSheet(newLog);
     setFeedingLogs((prev) => [newLog, ...prev]);
-    addFeedCycleToSheet(newLog)
-      ?.then(() => addToast(`Feed Cycle updated for ${feedData.pondName}`, 'success'))
-      .catch((error) => {
-        console.warn('Google Sheet feed cycle write failed:', error);
-        addToast(`Feed Cycle sheet update failed: ${error.message}`, 'warning');
-      });
+    addToast('Feeding recorded successfully', 'success');
 
     // Update pond's todayFeedKg and rations completed
     setPonds((prev) =>
@@ -611,10 +614,7 @@ export function FarmProvider({ children }) {
       setInventory((prev) =>
         prev.map((item) => {
           if (item.id === feedData.feedItemId) {
-            const currentStock = Math.max(0, item.stockQty - feedQty);
-            updateInventoryStock(item, currentStock)?.catch((error) =>
-              console.warn('Google Sheet stock update failed:', error),
-            );
+            const currentStock = saved?.currentStock ?? Math.max(0, item.stockQty - feedQty);
             return {
               ...item,
               stockQty: currentStock,
@@ -631,7 +631,7 @@ export function FarmProvider({ children }) {
   };
 
   // Harvesting & Sales workflow
-  const recordSale = (saleData) => {
+  const recordSale = async (saleData) => {
     const weight = Number(saleData.weightKg) || 0;
     const price = Number(saleData.pricePerKg) || 0;
     const harvestCost = Number(saleData.harvestCost) || 0;
@@ -658,11 +658,8 @@ export function FarmProvider({ children }) {
       paymentStatus: saleData.paymentStatus || 'Paid',
     };
 
+    await addHarvestToSheet(newSale);
     setSales((prev) => [newSale, ...prev]);
-    addHarvestToSheet(newSale)?.catch((error) => {
-      console.warn('Harvesting sheet write failed:', error);
-      addToast(`Harvesting sheet update failed: ${error.message}`, 'warning');
-    });
 
     // Adjust pond biomass if it was harvested from active pond
     if (saleData.pondId) {
@@ -692,7 +689,7 @@ export function FarmProvider({ children }) {
     return newSale;
   };
 
-  const addExpense = (expenseData) => {
+  const addExpense = async (expenseData) => {
     const nextExpenseNo = () => {
       const highest = expenses.reduce((max, item) => {
         const match = String(item.expenseNo || item.id || '').match(/^Exp\s*-\s*(\d+)$/i);
@@ -707,13 +704,8 @@ export function FarmProvider({ children }) {
       date: expenseData.date || new Date().toISOString().split('T')[0],
       amount: Number(expenseData.amount) || 0,
     };
+    await addExpenseToSheet(expense);
     setExpenses((prev) => [expense, ...prev]);
-    addExpenseToSheet(expense)
-      ?.then(() => addToast('Farm expense saved to Google Sheet', 'success'))
-      .catch((error) => {
-        console.warn('Farm expense sheet write failed:', error);
-        addToast(`Farm expense sheet update failed: ${error.message}`, 'warning');
-      });
     addToast(`Expense recorded: ₹${expense.amount.toLocaleString('en-IN')}`, 'success');
     return expense;
   };

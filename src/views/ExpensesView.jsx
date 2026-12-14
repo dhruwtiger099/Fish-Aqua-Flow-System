@@ -1,11 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useFarm } from '../context/FarmContext';
-import { Plus, Receipt, X, WalletCards, CalendarDays, Tags, MapPinned, CircleDollarSign, FileText, ChevronDown } from 'lucide-react';
+import {
+  Plus,
+  Receipt,
+  X,
+  WalletCards,
+  CalendarDays,
+  Tags,
+  MapPinned,
+  CircleDollarSign,
+  FileText,
+  ChevronDown,
+} from 'lucide-react';
 import DataLimitControl from '../components/DataLimitControl';
 import PremiumSelect from '../components/PremiumSelect';
 
 export default function ExpensesView() {
   const { expenses, addExpense, masterData, limitData } = useFarm();
+  const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
+  const [isSaving, setIsSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [cycleOpen, setCycleOpen] = useState(false);
   const [cycles, setCycles] = useState(() => {
@@ -50,24 +63,32 @@ export default function ExpensesView() {
   const expenseTypes = masterData.expenseType.length
     ? masterData.expenseType
     : [
-      'Pond Maintenance',
-      'Water Treatment',
-      'Supplement / Medicine',
-      'Labour',
-      'Electricity / Pump',
-      'Other',
-    ];
+        'Pond Maintenance',
+        'Water Treatment',
+        'Supplement / Medicine',
+        'Labour',
+        'Electricity / Pump',
+        'Other',
+      ];
   const pondAreas = masterData.pondArea.length
     ? masterData.pondArea
     : ['All Farm', 'Nursery', 'Pond A', 'Pond B'];
   const selectedCycle = cycles.find((cycle) => cycle.id === form.cycle);
   const visibleExpenses = limitData(expenses);
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
-    if (!form.amount) return;
-    addExpense(form);
-    setShowForm(false);
-    setForm({ ...form, amount: '', note: '' });
+    if (!form.amount || isSaving) return;
+    setIsSaving(true);
+    try {
+      await addExpense({ ...form, submissionId });
+      setSubmissionId(crypto.randomUUID());
+      setShowForm(false);
+      setForm({ ...form, amount: '', note: '' });
+    } catch (error) {
+      window.alert(error.message || 'Expense could not be saved.');
+    } finally {
+      setIsSaving(false);
+    }
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -124,7 +145,7 @@ export default function ExpensesView() {
                 ))
               ) : (
                 <tr>
-                    <td colSpan="6" style={{ textAlign: 'center', color: '#547185' }}>
+                  <td colSpan="6" style={{ textAlign: 'center', color: '#547185' }}>
                     No expense records available.
                   </td>
                 </tr>
@@ -208,9 +229,7 @@ export default function ExpensesView() {
                   <h2 style={{ color: '#063B5C', marginTop: 2, fontSize: '1.45rem' }}>
                     Add Maintenance Expense
                   </h2>
-                  <p style={{ color: '#547185', fontSize: '.8rem', marginTop: 3 }}>
-
-                  </p>
+                  <p style={{ color: '#547185', fontSize: '.8rem', marginTop: 3 }}></p>
                 </div>
               </div>
               <button
@@ -247,7 +266,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><CalendarDays size={14} /></span>Date</span>
+                <span>
+                  <span className="form-field-icon">
+                    <CalendarDays size={14} />
+                  </span>
+                  Date
+                </span>
                 <input
                   className="form-input"
                   type="date"
@@ -266,7 +290,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><Receipt size={14} /></span>Cycle</span>
+                <span>
+                  <span className="form-field-icon">
+                    <Receipt size={14} />
+                  </span>
+                  Cycle
+                </span>
                 <div className="premium-select-wrap">
                   <button
                     type="button"
@@ -275,7 +304,11 @@ export default function ExpensesView() {
                     aria-expanded={cycleOpen}
                     onClick={() => setCycleOpen((open) => !open)}
                   >
-                    <span>{form.cycle ? `${form.cycle}${selectedCycle?.fishName ? ` — ${selectedCycle.fishName}` : ''}` : 'Farm-wide / No cycle'}</span>
+                    <span>
+                      {form.cycle
+                        ? `${form.cycle}${selectedCycle?.fishName ? ` — ${selectedCycle.fishName}` : ''}`
+                        : 'Farm-wide / No cycle'}
+                    </span>
                     <ChevronDown size={17} aria-hidden="true" />
                   </button>
                   {cycleOpen && (
@@ -332,7 +365,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><Tags size={14} /></span>Expense type</span>
+                <span>
+                  <span className="form-field-icon">
+                    <Tags size={14} />
+                  </span>
+                  Expense type
+                </span>
                 <PremiumSelect
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
@@ -349,7 +387,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><MapPinned size={14} /></span>Pond / Area</span>
+                <span>
+                  <span className="form-field-icon">
+                    <MapPinned size={14} />
+                  </span>
+                  Pond / Area
+                </span>
                 <PremiumSelect
                   value={form.pond}
                   onChange={(e) => setForm({ ...form, pond: e.target.value })}
@@ -366,7 +409,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><CircleDollarSign size={14} /></span>Amount (₹)</span>
+                <span>
+                  <span className="form-field-icon">
+                    <CircleDollarSign size={14} />
+                  </span>
+                  Amount (₹)
+                </span>
                 <input
                   className="form-input"
                   type="number"
@@ -388,7 +436,12 @@ export default function ExpensesView() {
                   textAlign: 'left',
                 }}
               >
-                <span><span className="form-field-icon"><FileText size={14} /></span>Notes</span>
+                <span>
+                  <span className="form-field-icon">
+                    <FileText size={14} />
+                  </span>
+                  Notes
+                </span>
                 <input
                   className="form-input"
                   value={form.note}
@@ -416,7 +469,12 @@ export default function ExpensesView() {
                 >
                   Cancel
                 </button>
-                <button className="btn btn-primary" type="submit" style={{ minWidth: 0, textAlign: 'center' }}>
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={isSaving}
+                  style={{ minWidth: 0, textAlign: 'center' }}
+                >
                   <Receipt size={15} /> Save Expense
                 </button>
               </div>

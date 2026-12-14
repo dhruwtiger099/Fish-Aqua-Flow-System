@@ -18,6 +18,7 @@ import {
 export default function PurchaseModal({ onClose }) {
   const { inventory, addPurchase, masterData } = useFarm();
 
+  const [submissionId] = useState(() => crypto.randomUUID());
   const [selectedItemId, setSelectedItemId] = useState('');
   const [purchaseType, setPurchaseType] = useState('Feed');
   const [fishName, setFishName] = useState('');
@@ -71,7 +72,7 @@ export default function PurchaseModal({ onClose }) {
     const q = Number(purchaseQuantity) || 0;
     const p = Number(unitPrice) || 0;
     return q * p;
-  }, [quantity, unitPrice]);
+  }, [purchaseQuantity, unitPrice]);
 
   const taxAmount = useMemo(() => {
     const tr = Number(taxRate) || 0;
@@ -83,12 +84,13 @@ export default function PurchaseModal({ onClose }) {
     return subtotal + taxAmount + sf;
   }, [subtotal, taxAmount, shippingFee, shippingMode]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setShowConfirm(true);
   };
 
   const executePurchase = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
     let attachmentUrl = '';
     if (invoiceAttachment) {
@@ -101,51 +103,58 @@ export default function PurchaseModal({ onClose }) {
         return;
       }
     }
-    addPurchase({
-      itemId: selectedItemId,
-      itemName:
-        purchaseType === 'Fish Species' ? '' : itemName || selectedItem?.name || 'Bulk Supply',
-      category,
-      purchaseType,
-      fishWeight: purchaseType === 'Fish Species' ? Number(fishWeight) : '',
-      fishCount: purchaseType === 'Fish Species' ? Number(fishCount) : '',
-      fishName: purchaseType === 'Fish Species' ? fishName : '',
-      itemSku: selectedItem?.sku || '',
-      supplier,
-      supplierMobile,
-      quantity: Number(purchaseQuantity),
-      unit,
-      unitPrice: Number(unitPrice),
-      taxRate: Number(taxRate),
-      shippingFee: shippingMode === 'Freight' ? Number(shippingFee) : 0,
-      paidStatus,
-      status,
-      invoiceNumber,
-      attachmentName: invoiceAttachment?.name || '',
-      attachmentUrl,
-      notes,
-    });
-    if (purchaseType === 'Fish Species') {
-      const key = 'aquaflow_fish_cycles';
-      const existingCycles = JSON.parse(localStorage.getItem(key) || '[]');
-      const cycleId = `Cycle - ${String(existingCycles.length + 1).padStart(3, '0')}`;
-      const newCycle = {
-        id: cycleId,
-        fishName: fishName.trim(),
-        status: 'nursery-pending',
-        nurseryDate: new Date().toISOString().slice(0, 10),
-        nurseryWeight: Number(fishWeight) || 0,
-        nurseryFishCount: Number(fishCount) || 0,
-        pondADate: '',
-        pondAWeight: 0,
-        pondBDate: '',
-        pondBWeight: 0,
-        note: `Purchased via ${invoiceNumber || 'Fish Buy Purchase Order'}`,
-      };
-      localStorage.setItem(key, JSON.stringify([newCycle, ...existingCycles]));
-      window.dispatchEvent(new Event('aquaflow-cycle-updated'));
+    try {
+      const savedPurchase = await addPurchase({
+        submissionId,
+        itemId: selectedItemId,
+        itemName:
+          purchaseType === 'Fish Species' ? '' : itemName || selectedItem?.name || 'Bulk Supply',
+        category,
+        purchaseType,
+        fishWeight: purchaseType === 'Fish Species' ? Number(fishWeight) : '',
+        fishCount: purchaseType === 'Fish Species' ? Number(fishCount) : '',
+        fishName: purchaseType === 'Fish Species' ? fishName : '',
+        itemSku: selectedItem?.sku || '',
+        supplier,
+        supplierMobile,
+        quantity: Number(purchaseQuantity),
+        unit,
+        unitPrice: Number(unitPrice),
+        taxRate: Number(taxRate),
+        shippingFee: shippingMode === 'Freight' ? Number(shippingFee) : 0,
+        paidStatus,
+        status,
+        invoiceNumber,
+        attachmentName: invoiceAttachment?.name || '',
+        attachmentUrl,
+        notes,
+      });
+      if (purchaseType === 'Fish Species') {
+        const key = 'aquaflow_fish_cycles';
+        const existingCycles = JSON.parse(localStorage.getItem(key) || '[]');
+        const cycleId = `Cycle - ${String(existingCycles.length + 1).padStart(3, '0')}`;
+        const newCycle = savedPurchase.lifecycleCycle || {
+          id: cycleId,
+          fishName: fishName.trim(),
+          status: 'nursery-pending',
+          nurseryDate: new Date().toISOString().slice(0, 10),
+          nurseryWeight: Number(fishWeight) || 0,
+          nurseryFishCount: Number(fishCount) || 0,
+          pondADate: '',
+          pondAWeight: 0,
+          pondBDate: '',
+          pondBWeight: 0,
+          note: `Purchased via ${invoiceNumber || 'Fish Buy Purchase Order'}`,
+        };
+        localStorage.setItem(key, JSON.stringify([newCycle, ...existingCycles]));
+        window.dispatchEvent(new Event('aquaflow-cycle-updated'));
+      }
+      onClose();
+    } catch (error) {
+      window.alert(error.message || 'The record could not be saved. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-    onClose();
   };
 
   return (
@@ -183,9 +192,7 @@ export default function PurchaseModal({ onClose }) {
             </div>
             <div>
               <h2 style={{ fontSize: '1.35rem', color: '#063B5C' }}>Create Purchase Order</h2>
-              <p style={{ fontSize: '0.82rem', color: '#547185' }}>
-
-              </p>
+              <p style={{ fontSize: '0.82rem', color: '#547185' }}></p>
             </div>
           </div>
 
@@ -275,7 +282,10 @@ export default function PurchaseModal({ onClose }) {
               </div>
             </div>
 
-            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+            <div
+              className="modal-actions"
+              style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}
+            >
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -314,7 +324,14 @@ export default function PurchaseModal({ onClose }) {
                 }}
                 options={(masterData.category.length
                   ? masterData.category
-                  : ['Feed', 'Water Treatment', 'Emergency Supplies', 'Supplements', 'Equipment', 'Fish Species']
+                  : [
+                      'Feed',
+                      'Water Treatment',
+                      'Emergency Supplies',
+                      'Supplements',
+                      'Equipment',
+                      'Fish Species',
+                    ]
                 ).map((value) => ({ value, label: value }))}
               />
             </div>
@@ -361,42 +378,53 @@ export default function PurchaseModal({ onClose }) {
                 value={selectedItemId}
                 onChange={handleItemChange}
                 required
-                placeholder={purchaseType === 'Fish Species' ? 'Select fish species' : 'Select SKU & item name'}
+                placeholder={
+                  purchaseType === 'Fish Species' ? 'Select fish species' : 'Select SKU & item name'
+                }
                 options={[
-                  { value: '', label: purchaseType === 'Fish Species' ? 'Select fish species' : 'Select SKU & item name' },
-                  ...matchingItems.map((item) => ({ value: item.id, label: `${item.sku} — ${item.name}` })),
+                  {
+                    value: '',
+                    label:
+                      purchaseType === 'Fish Species'
+                        ? 'Select fish species'
+                        : 'Select SKU & item name',
+                  },
+                  ...matchingItems.map((item) => ({
+                    value: item.id,
+                    label: `${item.sku} — ${item.name}`,
+                  })),
                 ]}
               />
               <div style={{ display: 'none' }}>
-              {purchaseType === 'Fish Species' ? (
-                <select
-                  className="form-select"
-                  value={selectedItemId}
-                  onChange={handleItemChange}
-                  required
-                >
-                  <option value="">Select fish species</option>
-                  {matchingItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.sku} — {item.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <select
-                  className="form-select"
-                  value={selectedItemId}
-                  onChange={handleItemChange}
-                  required
-                >
-                  <option value="">Select SKU &amp; item name</option>
-                  {matchingItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.sku} — {item.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+                {purchaseType === 'Fish Species' ? (
+                  <select
+                    className="form-select"
+                    value={selectedItemId}
+                    onChange={handleItemChange}
+                    required
+                  >
+                    <option value="">Select fish species</option>
+                    {matchingItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.sku} — {item.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    className="form-select"
+                    value={selectedItemId}
+                    onChange={handleItemChange}
+                    required
+                  >
+                    <option value="">Select SKU &amp; item name</option>
+                    {matchingItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.sku} — {item.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               {purchaseType !== 'Fish Species' && matchingItems.length === 0 && (
                 <div className="form-hint">No inventory item found for this category.</div>
@@ -473,7 +501,10 @@ export default function PurchaseModal({ onClose }) {
                       value={unit}
                       onChange={(e) => setUnit(e.target.value)}
                       className="purchase-unit-select"
-                      options={(masterData.unit.length ? masterData.unit : ['Kg', 'Pcs', 'Bag', 'Packet', 'MT', 'Ltr']).map((value) => ({ value, label: value }))}
+                      options={(masterData.unit.length
+                        ? masterData.unit
+                        : ['Kg', 'Pcs', 'Bag', 'Packet', 'MT', 'Ltr']
+                      ).map((value) => ({ value, label: value }))}
                     />
                   )}
                 </div>
@@ -526,7 +557,10 @@ export default function PurchaseModal({ onClose }) {
                 <PremiumSelect
                   value={shippingMode}
                   onChange={(e) => setShippingMode(e.target.value)}
-                  options={[{ value: 'Self', label: 'Self' }, { value: 'Freight', label: 'Freight' }]}
+                  options={[
+                    { value: 'Self', label: 'Self' },
+                    { value: 'Freight', label: 'Freight' },
+                  ]}
                 />
                 {shippingMode === 'Freight' && (
                   <input
@@ -636,9 +670,7 @@ export default function PurchaseModal({ onClose }) {
                 accept=".pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx"
                 onChange={(e) => setInvoiceAttachment(e.target.files?.[0] || null)}
               />
-              <div className="form-hint">
-
-              </div>
+              <div className="form-hint"></div>
               {invoiceAttachment && (
                 <div className="form-hint" style={{ color: '#087EA4', fontWeight: 600 }}>
                   Selected: {invoiceAttachment.name}
@@ -678,7 +710,11 @@ export default function PurchaseModal({ onClose }) {
               >
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary" style={{ minWidth: 0, textAlign: 'center' }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ minWidth: 0, textAlign: 'center' }}
+              >
                 <span>Review & Submit Order</span>
               </button>
             </div>

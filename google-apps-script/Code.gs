@@ -9,27 +9,27 @@ function allowedSheet(name) {
   return ALLOWED_SHEETS.includes(String(name || '')) ? String(name) : null;
 }
 
-function doGet(e) {
+function listRows(e) {
   const params = e && e.parameter ? e.parameter : {};
   const sheetName = allowedSheet(params.sheet || 'Inventory');
-  if (!sheetName) return json({ ok: false, error: 'Sheet is not available' });
+  if (!sheetName) return result({ ok: false, error: 'Sheet is not available' });
   const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName);
-  if (!sheet) return json({ ok: true, headers: [], rows: [] });
+  if (!sheet) return result({ ok: true, headers: [], rows: [] });
   const values = sheet.getDataRange().getDisplayValues();
   const headerIndex = values.findIndex(row => row.some(cell => ['Item Name', 'Purchase Type', 'Cycle', 'Date'].includes(String(cell).trim())));
   const safeHeaderIndex = headerIndex >= 0 ? headerIndex : 0;
   const headers = values[safeHeaderIndex] || [];
   const rows = values.slice(safeHeaderIndex + 1).filter(row => row.some(Boolean));
-  const requestedLimit = Math.min(MAX_READ_LIMIT, Math.max(0, Number(params.limit) || 0));
+  const requestedLimit = Math.min(MAX_READ_LIMIT, Math.max(1, Number(params.limit) || MAX_READ_LIMIT));
   const requestedOffset = Math.max(0, Number(params.offset) || 0);
   const isPagedRead = String(params.mode || '').toLowerCase() === 'page';
   const limitedRows = isPagedRead
     ? rows.slice(requestedOffset, requestedOffset + (requestedLimit > 0 ? requestedLimit : rows.length))
     : requestedLimit > 0 ? rows.slice(Math.max(0, rows.length - requestedLimit)) : rows;
-  return json({ ok: true, headers, rows: limitedRows, offset: requestedOffset, totalRows: rows.length });
+  return result({ ok: true, headers, rows: limitedRows, offset: requestedOffset, totalRows: rows.length });
 }
 
-function doPost(e) {
+function processWrite(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     if (body.action === 'uploadAttachment') {
@@ -40,7 +40,7 @@ function doPost(e) {
       const safeFileName = String(body.fileName || `invoice-${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
       const blob = Utilities.newBlob(bytes, body.mimeType || MimeType.PDF, safeFileName);
       const file = DriveApp.getFolderById(ATTACHMENT_FOLDER_ID).createFile(blob);
-      return json({ ok: true, fileId: file.getId(), url: file.getUrl(), name: file.getName() });
+      return result({ ok: true, fileId: file.getId(), url: file.getUrl(), name: file.getName() });
     }
     if (body.action === 'addPurchaseOrder') {
       const item = body.item || {};
@@ -64,7 +64,7 @@ function doPost(e) {
       };
       if (headers.some((header) => String(header).trim().toLowerCase() === 'purchase type')) {
         purchaseSheet.appendRow(headers.map(header => values[header] ?? ''));
-        return json({ ok: true, row: headers.map(header => values[header] ?? '') });
+        return result({ ok: true, row: headers.map(header => values[header] ?? '') });
       }
       const legacyItem = body.item || {};
       const legacyPurchaseSheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName('Purchase Order');
@@ -78,7 +78,7 @@ function doPost(e) {
         'Delivery Status': item.status, 'Attachment': item.attachmentUrl || item.attachmentName || '', 'Receipt / Quality Inspection Notes': item.notes,
       }[header] ?? ''));
       legacyPurchaseSheet.appendRow(row);
-      return json({ ok: true, row });
+      return result({ ok: true, row });
     }
     if (body.action === 'addExpense') {
       const expenseSheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName('Farm Expenses & Maintenance');
@@ -90,7 +90,7 @@ function doPost(e) {
       const fixedRow = [new Date(), item.expenseNo || item.id || '', item.category || '', item.cycleName || item.cycle || '', item.fishName || '', item.pond || '', item.amount || 0, item.date || '', item.note || ''];
       expenseSheet.getRange(headerRow, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
       expenseSheet.getRange(expenseSheet.getLastRow() + 1, 1, 1, expectedHeaders.length).setValues([fixedRow]);
-      return json({ ok: true, row: fixedRow });
+      return result({ ok: true, row: fixedRow });
     }
     if (body.action === 'addHarvest') {
       const harvestSheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName('Harvesting');
@@ -145,7 +145,7 @@ function doPost(e) {
       };
       const harvestValues = headers.map((header) => values[header] ?? '');
       harvestSheet.appendRow(harvestValues);
-      return json({ ok: true, row: harvestValues, headers });
+      return result({ ok: true, row: harvestValues, headers });
     }
     const targetSheetName = allowedSheet(body.sheet || 'Inventory');
     if (!targetSheetName) throw new Error('Sheet is not available');
@@ -163,7 +163,7 @@ function doPost(e) {
       }
       if (rowNumber < 0) throw new Error('Inventory item not found');
       sheet.getRange(rowNumber, stockColumn).setValue(Number(body.currentStock) || 0);
-      return json({ ok: true, row: rowNumber, currentStock: Number(body.currentStock) || 0 });
+      return result({ ok: true, row: rowNumber, currentStock: Number(body.currentStock) || 0 });
     }
     if (body.action === 'addFeedCycle') {
       const feedHeaders = ['Date', 'Time', 'Cycle', 'Fish Name / Species', 'Pond', 'Feed Type', 'Quantity (kg)'];
@@ -181,7 +181,7 @@ function doPost(e) {
         'Quantity (kg)': item.quantityKg,
       }[header] ?? ''));
       sheet.appendRow(feedRow);
-      return json({ ok: true, row: feedRow });
+      return result({ ok: true, row: feedRow });
     }
     if (body.action === 'addFishLifecycleCycle' || body.action === 'updateFishLifecycleCycle') {
       const lifecycleSheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName('Fish Lifecycle');
@@ -201,14 +201,14 @@ function doPost(e) {
         isNewNurseryCycle ? '' : (item.pondBDate || ''),
         item.stage || 'Fry (Nursery)',
       ];
-      if (body.action === 'addFishLifecycleCycle') { lifecycleSheet.appendRow(values); return json({ ok: true, row: values }); }
+      if (body.action === 'addFishLifecycleCycle') { lifecycleSheet.appendRow(values); return result({ ok: true, row: values }); }
       const rows = lifecycleSheet.getDataRange().getDisplayValues();
       const cycleColumn = 2;
       let rowNumber = -1;
       for (let i = 2; i < rows.length; i += 1) if (rows[i][cycleColumn - 1] === item.id) { rowNumber = i + 1; break; }
       if (rowNumber < 0) throw new Error('Fish lifecycle cycle not found');
       lifecycleSheet.getRange(rowNumber, 1, 1, values.length).setValues([values]);
-      return json({ ok: true, row: rowNumber });
+      return result({ ok: true, row: rowNumber });
     }
     let headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getDisplayValues()[0];
     DEFAULT_HEADERS.forEach(header => {
@@ -233,12 +233,13 @@ function doPost(e) {
       'Expiry Date': item.expiryDate,
     }[header] ?? ''));
     sheet.appendRow(row);
-    return json({ ok: true, row });
+    return result({ ok: true, row });
   } catch (error) {
-    return json({ ok: false, error: error.message });
+    console.error('Sheet operation failed');
+    return result({ ok: false, error: 'The record could not be saved. Please refresh and check before retrying.' });
   }
 }
 
-function json(data) {
-  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+function result(data) {
+  return data;
 }

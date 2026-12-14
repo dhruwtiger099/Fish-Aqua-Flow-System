@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useFarm } from '../context/FarmContext';
 import PremiumSelect from '../components/PremiumSelect';
+import ReportCharts, { CostDonut } from '../components/ReportCharts';
+import { csvCell } from '../shared/utils/security';
 import {
   BarChart3,
   Download,
@@ -297,6 +299,37 @@ export default function ReportsView() {
     );
   }, [cycles, filteredSales, filteredPurchases, filteredExpenses, reportCycle]);
 
+  const monthlyRows = useMemo(() => {
+    const months = new Map();
+    const addRecord = (record, revenue, investment) => {
+      const date = recordDate(record.date);
+      if (!date || Number.isNaN(date.getTime())) return;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      if (!months.has(key))
+        months.set(key, {
+          key,
+          label: date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+          revenue: 0,
+          investment: 0,
+          profit: 0,
+        });
+      const row = months.get(key);
+      row.revenue += revenue;
+      row.investment += investment;
+      row.profit = row.revenue - row.investment;
+    };
+    filteredSales.forEach((item) =>
+      addRecord(
+        item,
+        Number(item.grossRevenue) || Number(item.weightKg) * Number(item.pricePerKg) || 0,
+        Number(item.harvestCost) || 0,
+      ),
+    );
+    filteredPurchases.forEach((item) => addRecord(item, 0, Number(item.totalAmount) || 0));
+    filteredExpenses.forEach((item) => addRecord(item, 0, Number(item.amount) || 0));
+    return Array.from(months.values()).sort((a, b) => a.key.localeCompare(b.key));
+  }, [filteredSales, filteredPurchases, filteredExpenses]);
+
   const handleExportCSV = () => {
     const headers = [
       'Cycle',
@@ -322,9 +355,7 @@ export default function ReportsView() {
       row.weight,
       row.fish,
     ]);
-    const csv = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
-      .join('\n');
+    const csv = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
     const link = document.createElement('a');
     link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
     link.download = `aquaflow_cycle_report_${reportFY.replaceAll(' ', '_')}.csv`;
@@ -380,10 +411,10 @@ export default function ReportsView() {
               icon={<CalendarDays size={16} />}
               value={selectedFY}
               onChange={(event) => setSelectedFY(event.target.value)}
-              options={[
-                'All FY',
-                ...fyOptions.filter((item) => item !== 'All FY'),
-              ].map((item) => ({ value: item, label: item }))}
+              options={['All FY', ...fyOptions.filter((item) => item !== 'All FY')].map((item) => ({
+                value: item,
+                label: item,
+              }))}
             />
             <PremiumSelect
               variant="toolbar"
@@ -391,10 +422,9 @@ export default function ReportsView() {
               icon={<Fish size={16} />}
               value={selectedCycle}
               onChange={(event) => setSelectedCycle(event.target.value)}
-              options={[
-                'All Cycles',
-                ...cycleOptions.filter((item) => item !== 'All Cycles'),
-              ].map((item) => ({ value: item, label: item }))}
+              options={['All Cycles', ...cycleOptions.filter((item) => item !== 'All Cycles')].map(
+                (item) => ({ value: item, label: item }),
+              )}
             />
             <button onClick={handleExportCSV} className="btn btn-aqua">
               <Download size={16} /> Export report
@@ -454,6 +484,7 @@ export default function ReportsView() {
           detail={`${number(totals.harvestWeight)} kg total weight`}
         />
       </section>
+      <ReportCharts cycles={cycleRows} months={monthlyRows} />
       <section className="glass-surface" style={{ padding: 22 }}>
         <div
           style={{
@@ -557,7 +588,7 @@ export default function ReportsView() {
                 >
                   <div
                     style={{
-                      width: `${Math.max(3, (row.investment / maxCycleInvestment) * 100)}%`,
+                      width: `${(row.investment / maxCycleInvestment) * 100}%`,
                       height: '100%',
                       borderRadius: 10,
                       background: 'linear-gradient(90deg,#087EA4,#6A5AE8)',
@@ -573,6 +604,13 @@ export default function ReportsView() {
           <p style={{ color: '#547185', fontSize: '.78rem', margin: '4px 0 18px' }}>
             All deductions included in net profit.
           </p>
+          <CostDonut
+            items={[
+              { label: 'Purchase orders', value: totals.purchase, color: '#E29A2D' },
+              { label: 'Farm maintenance', value: totals.farmExpense, color: '#E05260' },
+              { label: 'Harvest & netting', value: totals.harvestExpense, color: '#6A5AE8' },
+            ]}
+          />
           {[
             ['Purchase orders', totals.purchase, '#E29A2D'],
             ['Farm maintenance', totals.farmExpense, '#E05260'],
